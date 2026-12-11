@@ -99,7 +99,7 @@ A few small things noticed on the live system that are easy wins when you're nex
   ```bash
   sudo timedatectl set-ntp true
   ```
-- **Set up passwordless SSH from macOS** so `./scripts/sync.sh --host arch` works with no prompt:
+- **Set up passwordless SSH from macOS**:
   ```bash
   ssh-copy-id arch
   ```

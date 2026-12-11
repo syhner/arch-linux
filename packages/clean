@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mapfile -t orphans < <(pacman -Qtdq || true)
+if [[ ${#orphans[@]} -eq 0 ]]; then
+    echo "No orphaned packages to remove."
+    exit 0
+fi
+
+sudo pacman -Rns "${orphans[@]}"

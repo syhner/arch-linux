@@ -25,6 +25,7 @@ plasma-meta
 qt5-wayland
 qt6-wayland
 sddm
+stow
 thunar
 thunar-archive-plugin
 ttf-jetbrains-mono-nerd

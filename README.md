@@ -1,6 +1,6 @@
 # arch-linux
 
-Personal Arch Linux dotfiles, explicit package list, and manual Arch Wiki install notes.
+Personal Arch Linux dotfiles, declarative package management, and manual Arch Wiki install notes.
 
 Untouched Arch defaults (`/etc/pacman.conf`, `/etc/mkinitcpio.conf`, `/etc/default/grub`, `/etc/skel/.bashrc`, etc.) are intentionally not tracked — configs are added only when customized.
 
@@ -24,44 +24,48 @@ For hardware specs, disk layout, and manual install steps, see [`docs/install-no
 
 ```text
 .
-├── docs/
-│   └── install-notes.md          # Hardware profile, disk layout, and manual install runbook
-├── dotfiles/                     # GNU Stow-compatible user configs
-│   └── hypr/                     # ~/.config/hypr/hyprland.lua
+├── install                       # Symlink home/ into ~ using GNU Stow
+├── home/                         # Files symlinked directly into ~
+│   └── .config/hypr/hyprland.lua
 ├── packages/
-│   └── pacman.txt                # Explicit official packages (pacman -Qqen)
-└── scripts/
-    └── sync.sh                   # Pull tracked dotfiles & package list (local or via SSH)
+│   ├── pacman.txt                # Declarative list of explicit packages
+│   ├── install                   # Install & mark packages from pacman.txt as explicit
+│   ├── analyze                   # Audit installed packages vs pacman.txt (add / demote / skip)
+│   └── clean                     # Remove orphaned packages
+└── docs/
+    └── install-notes.md          # Hardware profile, disk layout, and manual install runbook
 ```
 
 ## Usage
 
-### Sync from your Arch machine
+### 1. Install packages & link dotfiles
 
-On Arch:
-
-```bash
-./scripts/sync.sh
-```
-
-Or remotely over SSH (e.g. from macOS):
+Clone this repo on your Arch machine, then run:
 
 ```bash
-./scripts/sync.sh --host arch
+# Install packages (includes stow) and mark them explicit
+./packages/install
+
+# Enable services
+sudo systemctl enable NetworkManager sddm sshd
+systemctl --user enable hyprpolkitagent
+
+# Symlink home/ directly into ~
+./install
 ```
 
-### Restore on a fresh Arch base install
+Because `./install` creates symlinks directly into this repo, editing `~/.config/hypr/hyprland.lua` updates the repo immediately — just `git diff` and commit.
 
-1. Install packages:
-   ```bash
-   sudo pacman -Syu --needed - < packages/pacman.txt
-   ```
-2. Enable services:
-   ```bash
-   sudo systemctl enable NetworkManager sddm sshd
-   systemctl --user enable hyprpolkitagent
-   ```
-3. Link dotfiles (using GNU Stow, or copy/symlink manually):
-   ```bash
-   stow --dir=dotfiles --target="$HOME" hypr
-   ```
+> If a target file already exists in `~` as a regular file, GNU Stow will refuse to overwrite it. Remove or back up the existing file first, then re-run `./install`.
+
+### 2. Keep packages clean
+
+After installing or experimenting with packages, run:
+
+```bash
+# Interactively add new explicit packages to pacman.txt or demote them to dependencies
+./packages/analyze
+
+# Remove any orphaned dependencies
+./packages/clean
+```

@@ -37,12 +37,12 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
 
 2. **Install base system and generate fstab**
    ```bash
-   pacstrap -K /mnt base linux linux-firmware base-devel vim git networkmanager grub efibootmgr man-db
+   pacstrap -K /mnt base linux linux-firmware amd-ucode base-devel vim git networkmanager grub efibootmgr man-db
    genfstab -U /mnt >> /mnt/etc/fstab
    arch-chroot /mnt
    ```
 
-3. **Time zone, localization, and initramfs**
+3. **Time zone, localization, hostname, and initramfs**
    ```bash
    ln -sf /usr/share/zoneinfo/Europe/London /etc/localtime
    hwclock --systohc
@@ -50,6 +50,7 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
    # Uncomment en_GB.UTF-8 UTF-8 in /etc/locale.gen
    locale-gen
    echo 'LANG=en_GB.UTF-8' > /etc/locale.conf
+   echo 'arch' > /etc/hostname
 
    mkinitcpio -P
    ```
@@ -70,7 +71,7 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
 
 6. **Enable core system services**
    ```bash
-   systemctl enable NetworkManager.service sddm.service sshd.service
+   systemctl enable NetworkManager.service sddm.service sshd.service systemd-timesyncd.service
    ```
 
 7. **Desktop stack (SDDM + KDE Plasma + Hyprland)**
@@ -81,25 +82,3 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
    - User unit enabled: `systemctl --user enable hyprpolkitagent.service` (PipeWire/WirePlumber sockets enabled by default)
 
    Full package list: [`packages/pacman.txt`](../packages/pacman.txt).
-
-## Post-Install Follow-Ups
-
-A few small things noticed on the live system that are easy wins when you're next on the machine:
-
-- **Set a static hostname** (currently unset, falling back to transient `archiso`):
-  ```bash
-  sudo hostnamectl set-hostname arch
-  ```
-- **Install AMD microcode** (`mkinitcpio.conf` already includes the `microcode` hook):
-  ```bash
-  sudo pacman -S amd-ucode
-  sudo grub-mkconfig -o /boot/grub/grub.cfg
-  ```
-- **Enable NTP clock sync** (currently inactive in `timedatectl`):
-  ```bash
-  sudo timedatectl set-ntp true
-  ```
-- **Set up passwordless SSH from macOS**:
-  ```bash
-  ssh-copy-id arch
-  ```

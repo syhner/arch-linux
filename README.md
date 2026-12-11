@@ -47,7 +47,7 @@ Clone this repo on your Arch machine, then run:
 ./packages/install
 
 # Enable services
-sudo systemctl enable NetworkManager sddm sshd
+sudo systemctl enable NetworkManager sddm sshd systemd-timesyncd
 systemctl --user enable hyprpolkitagent
 
 # Symlink home/ directly into ~

@@ -1,3 +1,4 @@
+amd-ucode
 base
 base-devel
 cliphist

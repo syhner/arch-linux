@@ -1,0 +1,21 @@
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Never commit secrets, keys, credentials, or shell history
+*.key
+*.pem
+*.p12
+id_rsa
+id_ed25519
+id_ecdsa
+.env
+.env.*
+*_history
+.viminfo
+shadow
+gshadow
+machine-id

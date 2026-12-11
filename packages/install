@@ -2,11 +2,33 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PKG_FILE="${SCRIPT_DIR}/pacman.txt"
+HOST="${1:-$(uname -n)}"
+GROUP_DIR="${SCRIPT_DIR}/group/${HOST}"
 
-mapfile -t pkgs < <(grep -Ev '^\s*(#|$)' "$PKG_FILE")
+if [[ ! -d "$GROUP_DIR" ]]; then
+    echo "Error: No package group directory found for host '${HOST}' (${GROUP_DIR})" >&2
+    exit 1
+fi
+
+shopt -s nullglob
+group_files=("${GROUP_DIR}"/*)
+if [[ ${#group_files[@]} -eq 0 ]]; then
+    echo "No group files found in ${GROUP_DIR}"
+    exit 0
+fi
+
+pkgs=()
+for file in "${group_files[@]}"; do
+    [[ -f "$file" ]] || continue
+    echo "Loading group: ${file##*/}"
+    while IFS= read -r pkg; do
+        [[ -z "$pkg" || "$pkg" == \#* ]] && continue
+        pkgs+=("$pkg")
+    done < "$file"
+done
+
 if [[ ${#pkgs[@]} -eq 0 ]]; then
-    echo "No packages listed in ${PKG_FILE}"
+    echo "No packages listed in ${GROUP_DIR}"
     exit 0
 fi
 

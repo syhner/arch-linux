@@ -81,4 +81,4 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
    - Terminals & utilities: `kitty`, `ghostty`, `thunar`, `thunar-archive-plugin`, `tumbler`, `gvfs`, `firefox`, `fastfetch`, `ttf-jetbrains-mono-nerd`
    - User unit enabled: `systemctl --user enable hyprpolkitagent.service` (PipeWire/WirePlumber sockets enabled by default)
 
-   Full package list: [`packages/pacman.txt`](../packages/pacman.txt).
+   Full package groups: [`packages/group/`](../packages/group/).

@@ -28,9 +28,12 @@ For hardware specs, disk layout, and manual install steps, see [`docs/install-no
 ├── home/                         # Files symlinked directly into ~
 │   └── .config/hypr/hyprland.lua
 ├── packages/
-│   ├── pacman.txt                # Declarative list of explicit packages
-│   ├── install                   # Install & mark packages from pacman.txt as explicit
-│   ├── analyze                   # Audit installed packages vs pacman.txt (add / demote / skip)
+│   ├── group/
+│   │   ├── base                  # Shared core & CLI packages
+│   │   ├── desktop               # Shared GUI / Hyprland / Plasma packages
+│   │   └── arch/                 # Per-host groups (symlinks to base/desktop + host)
+│   ├── install                   # Install & mark packages for $(uname -n) as explicit
+│   ├── analyze                   # Audit installed packages vs host groups (add / demote / skip)
 │   └── clean                     # Remove orphaned packages
 └── docs/
     └── install-notes.md          # Hardware profile, disk layout, and manual install runbook
@@ -63,7 +66,7 @@ Because `./install` creates symlinks directly into this repo, editing `~/.config
 After installing or experimenting with packages, run:
 
 ```bash
-# Interactively add new explicit packages to pacman.txt or demote them to dependencies
+# Interactively add new explicit packages to a group or demote them to dependencies
 ./packages/analyze
 
 # Remove any orphaned dependencies

@@ -22,8 +22,6 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
 | `/dev/nvme0n1p2` | 4 GiB | Linux swap | `[SWAP]` |
 | `/dev/nvme0n1p3` | 460.8 GiB | ext4 | `/` |
 
-See [`system/etc/fstab.example`](../system/etc/fstab.example) for the generated mount options (UUIDs are machine-specific).
-
 ## Manual Install Summary (Arch Wiki Flow)
 
 1. **Partition, format, and mount**

@@ -1,73 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "$EUID" -eq 0 ]]; then
-    echo "Error: Run this script as a regular user, not root (paru/makepkg cannot run as root)." >&2
-    exit 1
-fi
-
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-HOST="${1:-$(uname -n)}"
-GROUP_DIR="${SCRIPT_DIR}/group/${HOST}"
+GROUP_DIR="${SCRIPT_DIR}/group/${1:-$(uname -n)}"
+[[ -d "$GROUP_DIR" ]] || { echo "No package group directory: ${GROUP_DIR}" >&2; exit 1; }
 
-tmp_dir=""
-cleanup() {
-    if [[ -n "$tmp_dir" ]]; then
-        rm -rf "$tmp_dir"
-    fi
-}
-trap cleanup EXIT
-
-if [[ ! -d "$GROUP_DIR" ]]; then
-    echo "Error: No package group directory found for host '${HOST}' (${GROUP_DIR})" >&2
-    exit 1
-fi
-
-shopt -s nullglob
-group_files=("${GROUP_DIR}"/*)
-if [[ ${#group_files[@]} -eq 0 ]]; then
-    echo "No group files found in ${GROUP_DIR}"
-    exit 0
-fi
-
-pkgs=()
-for file in "${group_files[@]}"; do
-    if [[ -L "$file" && ! -e "$file" ]]; then
-        echo "Error: Broken symlink in ${GROUP_DIR}: ${file##*/}" >&2
-        exit 1
-    fi
-    [[ -f "$file" ]] || continue
-    echo "Loading group: ${file##*/}"
-    while IFS= read -r pkg || [[ -n "$pkg" ]]; do
-        pkg="${pkg#"${pkg%%[![:space:]]*}"}"
-        pkg="${pkg%"${pkg##*[![:space:]]}"}"
-        [[ -z "$pkg" || "$pkg" == \#* ]] && continue
-        pkgs+=("$pkg")
-    done < "$file"
-done
-
-if [[ ${#pkgs[@]} -eq 0 ]]; then
-    echo "No packages listed in ${GROUP_DIR}"
-    exit 0
-fi
-
-mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | LC_ALL=C sort -u)
+mapfile -t pkgs < <(awk 'NF && $1 !~ /^#/ {print $1}' "${GROUP_DIR}"/* | LC_ALL=C sort -u)
+(( ${#pkgs[@]} )) || exit 0
 
 if ! command -v paru >/dev/null 2>&1; then
-    echo "Bootstrapping paru-bin from AUR..."
-    sudo pacman -Syu --needed base-devel git
     tmp_dir="$(mktemp -d)"
+    trap 'rm -rf "$tmp_dir"' EXIT
+    sudo pacman -Syu --needed base-devel git
     git clone --depth=1 https://aur.archlinux.org/paru-bin.git "$tmp_dir/paru-bin"
     (cd "$tmp_dir/paru-bin" && makepkg -si --needed)
 fi
 
 paru -Syu --needed "${pkgs[@]}"
-
-mapfile -t explicit_pkgs < <(
-    LC_ALL=C comm -12 \
-        <(printf '%s\n' "${pkgs[@]}") \
-        <(pacman -Qq | LC_ALL=C sort)
-)
-if [[ ${#explicit_pkgs[@]} -gt 0 ]]; then
-    sudo pacman -D --asexplicit "${explicit_pkgs[@]}"
-fi
+sudo pacman -D --asexplicit "${pkgs[@]}"

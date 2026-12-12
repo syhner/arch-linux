@@ -2,60 +2,15 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-HOST="${1:-$(uname -n)}"
-GROUP_DIR="${SCRIPT_DIR}/group/${HOST}"
+GROUP_DIR="${SCRIPT_DIR}/group/${1:-$(uname -n)}"
+[[ -d "$GROUP_DIR" ]] || { echo "No package group directory: ${GROUP_DIR}" >&2; exit 1; }
 
-if [[ ! -d "$GROUP_DIR" ]]; then
-    echo "Error: No package group directory found for host '${HOST}' (${GROUP_DIR})" >&2
-    exit 1
-fi
+group_files=("${GROUP_DIR}"/*)
+list_declared() { awk 'NF && $1 !~ /^#/ {print $1}' "${group_files[@]}" | LC_ALL=C sort -u; }
 
-shopt -s nullglob
-group_files=()
-for f in "${GROUP_DIR}"/*; do
-    if [[ -L "$f" && ! -e "$f" ]]; then
-        echo "Error: Broken symlink in ${GROUP_DIR}: ${f##*/}" >&2
-        exit 1
-    fi
-    [[ -f "$f" ]] && group_files+=("$f")
-done
+mapfile -t untracked < <(LC_ALL=C comm -23 <(pacman -Qqe | LC_ALL=C sort) <(list_declared))
 
-if [[ ${#group_files[@]} -eq 0 ]]; then
-    echo "No group files found in ${GROUP_DIR}"
-    exit 0
-fi
-
-echo "Scanning packages against ${GROUP_DIR}..."
-
-declare -A declared_set=()
-for file in "${group_files[@]}"; do
-    while IFS= read -r pkg || [[ -n "$pkg" ]]; do
-        pkg="${pkg#"${pkg%%[![:space:]]*}"}"
-        pkg="${pkg%"${pkg##*[![:space:]]}"}"
-        [[ -z "$pkg" || "$pkg" == \#* ]] && continue
-        declared_set["$pkg"]=1
-    done < "$file"
-done
-
-declare -A modified_files=()
-sort_modified_files() {
-    local real
-    for real in "${!modified_files[@]}"; do
-        if grep -qE '^[[:space:]]*(#|$)' "$real"; then
-            echo "Note: Skipping auto-sort for ${real} (contains comments or blank lines)."
-        else
-            LC_ALL=C sort -u -o "$real" "$real"
-        fi
-    done
-}
-trap sort_modified_files EXIT
-
-mapfile -t installed < <(pacman -Qqe | LC_ALL=C sort)
-aborted=0
-
-for pkg in "${installed[@]}"; do
-    [[ -n "${declared_set[$pkg]+x}" ]] && continue
-
+for pkg in "${untracked[@]}"; do
     echo "Untracked explicit package: ${pkg}"
     echo "  1) Skip"
     echo "  2) Demote to dependency (pacman -D --asdeps)"
@@ -63,55 +18,33 @@ for pkg in "${installed[@]}"; do
         echo "  $((i + 3))) Add to ${group_files[$i]##*/}"
     done
 
-    max_choice=$(( ${#group_files[@]} + 2 ))
-    while true; do
-        if ! read -rp "Choice [1-${max_choice}]: " choice; then
-            echo ""
-            echo "Aborted scan; sorting any files already modified."
-            aborted=1
-            break 2
-        fi
+    max=$(( ${#group_files[@]} + 2 ))
+    read -rp "Choice [1-${max}]: " choice || break
 
-        case "$choice" in
-            1)
-                echo "Skipped '${pkg}'"
-                break
-                ;;
-            2)
-                sudo pacman -D --asdeps "$pkg"
-                echo "Demoted '${pkg}' to dependency (run ./packages/clean to remove orphans)"
-                break
-                ;;
-            *)
-                if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice <= max_choice )); then
-                    chosen="${group_files[$((choice - 3))]}"
-                    real="$(readlink -f "$chosen")"
-                    if [[ -s "$real" && -n "$(tail -c 1 "$real")" ]]; then
-                        printf '\n' >> "$real"
-                    fi
-                    printf '%s\n' "$pkg" >> "$real"
-                    modified_files["$real"]=1
-                    declared_set["$pkg"]=1
-                    echo "Added '${pkg}' to ${chosen##*/}"
-                    break
-                else
-                    echo "Invalid choice. Enter a number from 1 to ${max_choice}."
-                fi
-                ;;
-        esac
-    done
+    case "$choice" in
+        ""|1)
+            echo "Skipped '${pkg}'"
+            ;;
+        2)
+            sudo pacman -D --asdeps "$pkg"
+            echo "Demoted '${pkg}' (run ./packages/clean to remove orphans)"
+            ;;
+        *)
+            if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice <= max )); then
+                chosen="${group_files[$((choice - 3))]}"
+                target="$(readlink -f "$chosen")"
+                LC_ALL=C sort -u -o "$target" "$target" <(printf '%s\n' "$pkg")
+                echo "Added '${pkg}' to ${chosen##*/}"
+            else
+                echo "Invalid choice, skipped '${pkg}'"
+            fi
+            ;;
+    esac
     echo "----------------------------------------"
 done
 
-if [[ "$aborted" -eq 0 && ${#declared_set[@]} -gt 0 ]]; then
-    mapfile -t missing < <(
-        LC_ALL=C comm -23 \
-            <(printf '%s\n' "${!declared_set[@]}" | LC_ALL=C sort) \
-            <(if [[ ${#installed[@]} -gt 0 ]]; then printf '%s\n' "${installed[@]}"; fi)
-    )
-    if [[ ${#missing[@]} -gt 0 ]]; then
-        echo "Declared in ${GROUP_DIR} but not explicitly installed:"
-        printf '  %s\n' "${missing[@]}"
-        echo "Run ./packages/install to install or mark them explicit."
-    fi
+mapfile -t missing < <(LC_ALL=C comm -13 <(pacman -Qqe | LC_ALL=C sort) <(list_declared))
+if (( ${#missing[@]} )); then
+    echo "Declared in ${GROUP_DIR} but not explicitly installed:"
+    printf '  %s\n' "${missing[@]}"
 fi

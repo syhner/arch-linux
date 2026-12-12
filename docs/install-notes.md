@@ -71,14 +71,20 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
 
 6. **Enable core system services**
    ```bash
-   systemctl enable NetworkManager.service sddm.service sshd.service systemd-timesyncd.service
+   systemctl enable NetworkManager.service systemd-timesyncd.service
    ```
 
-7. **Desktop stack (SDDM + KDE Plasma + Hyprland)**
+7. **Install packages & desktop stack (SDDM + KDE Plasma + Hyprland)**
+   Run `./packages/install` as your regular user after rebooting into the installed system, then enable `sddm.service` and `hyprpolkitagent.service`:
+   ```bash
+   ./packages/install
+   sudo systemctl enable sddm.service
+   systemctl --user enable hyprpolkitagent.service
+   ```
+
    - Display manager: `sddm`
    - Full DE: `plasma-meta`, `konsole`
    - Hyprland Wayland session: `hyprland`, `hypridle`, `hyprlauncher`, `hyprlock`, `hyprpaper`, `hyprpolkitagent`, `waybar`, `mako`, `cliphist`, `wl-clipboard`, `xdg-desktop-portal-hyprland`, `qt5-wayland`, `qt6-wayland`
-   - Terminals & utilities: `kitty`, `ghostty`, `thunar`, `thunar-archive-plugin`, `tumbler`, `gvfs`, `firefox`, `fastfetch`, `ttf-jetbrains-mono-nerd`
-   - User unit enabled: `systemctl --user enable hyprpolkitagent.service` (PipeWire/WirePlumber sockets enabled by default)
+   - Terminals & utilities: `kitty`, `ghostty`, `thunar`, `thunar-archive-plugin`, `tumbler`, `gvfs`, `firefox`, `ttf-jetbrains-mono-nerd` (PipeWire/WirePlumber sockets enabled by default)
 
    Full package groups: [`packages/group/`](../packages/group/).

@@ -8,5 +8,6 @@ linux
 linux-firmware
 man-db
 networkmanager
+openssh
 stow
 vim

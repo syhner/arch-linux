@@ -75,11 +75,11 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
    ```
 
 7. **Install packages & desktop stack (SDDM + KDE Plasma + Hyprland)**
-   Run `./packages/install` as your regular user after rebooting into the installed system, then enable `sddm.service` and `hyprpolkitagent.service`:
+   Run `./packages/install` as your regular user after rebooting into the installed system, enable `sddm.service`, and link dotfiles with `./install` (`home/.config/hypr/custom.lua` starts `hyprpolkitagent` inside Hyprland sessions):
    ```bash
    ./packages/install
    sudo systemctl enable sddm.service
-   systemctl --user enable hyprpolkitagent.service
+   ./install
    ```
 
    - Display manager: `sddm`

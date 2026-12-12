@@ -27,19 +27,34 @@ fi
 
 echo "Scanning packages against ${GROUP_DIR}..."
 
-mapfile -t installed < <(pacman -Qqe | LC_ALL=C sort)
-declare -A modified_files=()
+declare -A declared_set=()
+for file in "${group_files[@]}"; do
+    while IFS= read -r pkg || [[ -n "$pkg" ]]; do
+        pkg="${pkg#"${pkg%%[![:space:]]*}"}"
+        pkg="${pkg%"${pkg##*[![:space:]]}"}"
+        [[ -z "$pkg" || "$pkg" == \#* ]] && continue
+        declared_set["$pkg"]=1
+    done < "$file"
+done
 
-for pkg in "${installed[@]}"; do
-    found=0
-    for file in "${group_files[@]}"; do
-        if grep -Fxq -- "$pkg" "$file"; then
-            found=1
-            break
+declare -A modified_files=()
+sort_modified_files() {
+    local real
+    for real in "${!modified_files[@]}"; do
+        if grep -qE '^[[:space:]]*(#|$)' "$real"; then
+            echo "Note: Skipping auto-sort for ${real} (contains comments or blank lines)."
+        else
+            LC_ALL=C sort -u -o "$real" "$real"
         fi
     done
+}
+trap sort_modified_files EXIT
 
-    [[ "$found" -eq 1 ]] && continue
+mapfile -t installed < <(pacman -Qqe | LC_ALL=C sort)
+aborted=0
+
+for pkg in "${installed[@]}"; do
+    [[ -n "${declared_set[$pkg]+x}" ]] && continue
 
     echo "Untracked explicit package: ${pkg}"
     echo "  1) Skip"
@@ -49,47 +64,49 @@ for pkg in "${installed[@]}"; do
     done
 
     max_choice=$(( ${#group_files[@]} + 2 ))
-    if ! read -rp "Choice [1-${max_choice}]: " choice; then
-        echo ""
-        echo "Aborted scan; sorting any files already modified."
-        break
-    fi
+    while true; do
+        if ! read -rp "Choice [1-${max_choice}]: " choice; then
+            echo ""
+            echo "Aborted scan; sorting any files already modified."
+            aborted=1
+            break 2
+        fi
 
-    case "$choice" in
-        1)
-            echo "Skipped '${pkg}'"
-            ;;
-        2)
-            sudo pacman -D --asdeps "$pkg"
-            echo "Demoted '${pkg}' to dependency (run ./packages/clean to remove orphans)"
-            ;;
-        *)
-            if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice <= max_choice )); then
-                chosen="${group_files[$((choice - 3))]}"
-                real="$(readlink -f "$chosen")"
-                if [[ -s "$real" && -n "$(tail -c 1 "$real")" ]]; then
-                    printf '\n' >> "$real"
+        case "$choice" in
+            1)
+                echo "Skipped '${pkg}'"
+                break
+                ;;
+            2)
+                sudo pacman -D --asdeps "$pkg"
+                echo "Demoted '${pkg}' to dependency (run ./packages/clean to remove orphans)"
+                break
+                ;;
+            *)
+                if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice <= max_choice )); then
+                    chosen="${group_files[$((choice - 3))]}"
+                    real="$(readlink -f "$chosen")"
+                    if [[ -s "$real" && -n "$(tail -c 1 "$real")" ]]; then
+                        printf '\n' >> "$real"
+                    fi
+                    printf '%s\n' "$pkg" >> "$real"
+                    modified_files["$real"]=1
+                    declared_set["$pkg"]=1
+                    echo "Added '${pkg}' to ${chosen##*/}"
+                    break
+                else
+                    echo "Invalid choice. Enter a number from 1 to ${max_choice}."
                 fi
-                printf '%s\n' "$pkg" >> "$real"
-                modified_files["$real"]=1
-                echo "Added '${pkg}' to ${chosen##*/}"
-            else
-                echo "Invalid choice. Skipped '${pkg}'"
-            fi
-            ;;
-    esac
+                ;;
+        esac
+    done
     echo "----------------------------------------"
 done
 
-for real in "${!modified_files[@]}"; do
-    LC_ALL=C sort -u -o "$real" "$real"
-done
-
-mapfile -t declared < <(grep -hEv '^\s*(#|$)' "${group_files[@]}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | LC_ALL=C sort -u)
-if [[ ${#declared[@]} -gt 0 ]]; then
+if [[ "$aborted" -eq 0 && ${#declared_set[@]} -gt 0 ]]; then
     mapfile -t missing < <(
         LC_ALL=C comm -23 \
-            <(printf '%s\n' "${declared[@]}") \
+            <(printf '%s\n' "${!declared_set[@]}" | LC_ALL=C sort) \
             <(if [[ ${#installed[@]} -gt 0 ]]; then printf '%s\n' "${installed[@]}"; fi)
     )
     if [[ ${#missing[@]} -gt 0 ]]; then

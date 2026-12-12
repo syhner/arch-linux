@@ -51,13 +51,23 @@ if [[ ${#pkgs[@]} -eq 0 ]]; then
     exit 0
 fi
 
+mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | LC_ALL=C sort -u)
+
 if ! command -v paru >/dev/null 2>&1; then
     echo "Bootstrapping paru-bin from AUR..."
     sudo pacman -Syu --needed base-devel git
     tmp_dir="$(mktemp -d)"
-    git clone https://aur.archlinux.org/paru-bin.git "$tmp_dir/paru-bin"
+    git clone --depth=1 https://aur.archlinux.org/paru-bin.git "$tmp_dir/paru-bin"
     (cd "$tmp_dir/paru-bin" && makepkg -si --needed)
 fi
 
 paru -Syu --needed "${pkgs[@]}"
-sudo pacman -D --asexplicit "${pkgs[@]}"
+
+mapfile -t explicit_pkgs < <(
+    LC_ALL=C comm -12 \
+        <(printf '%s\n' "${pkgs[@]}") \
+        <(pacman -Qq | LC_ALL=C sort)
+)
+if [[ ${#explicit_pkgs[@]} -gt 0 ]]; then
+    sudo pacman -D --asexplicit "${explicit_pkgs[@]}"
+fi

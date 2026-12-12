@@ -54,11 +54,12 @@ Clone this repo on your Arch machine, then run:
 
 # Enable services
 sudo systemctl enable NetworkManager sddm systemd-timesyncd
-systemctl --user enable hyprpolkitagent
 
-# Symlink home/ directly into ~
+# Symlink home/ directly into ~ (custom.lua starts hyprpolkitagent in Hyprland)
 ./install
 ```
+
+Both `./packages/install` and `./packages/analyze` default to the current hostname (`$(uname -n)`) and accept an optional `[host]` argument to target another host group.
 
 Because `./install` creates symlinks directly into this repo, editing `~/.config/hypr/custom.lua` updates the repo immediately — just `git diff` and commit.
 

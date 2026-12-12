@@ -9,5 +9,6 @@ linux-firmware
 man-db
 networkmanager
 openssh
+paru-bin
 stow
 vim

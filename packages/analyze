@@ -13,6 +13,10 @@ fi
 shopt -s nullglob
 group_files=()
 for f in "${GROUP_DIR}"/*; do
+    if [[ -L "$f" && ! -e "$f" ]]; then
+        echo "Error: Broken symlink in ${GROUP_DIR}: ${f##*/}" >&2
+        exit 1
+    fi
     [[ -f "$f" ]] && group_files+=("$f")
 done
 
@@ -23,13 +27,13 @@ fi
 
 echo "Scanning packages against ${GROUP_DIR}..."
 
-mapfile -t installed < <(pacman -Qqen | LC_ALL=C sort)
+mapfile -t installed < <(pacman -Qqe | LC_ALL=C sort)
 declare -A modified_files=()
 
 for pkg in "${installed[@]}"; do
     found=0
     for file in "${group_files[@]}"; do
-        if grep -Fxq "$pkg" "$file"; then
+        if grep -Fxq -- "$pkg" "$file"; then
             found=1
             break
         fi
@@ -45,7 +49,11 @@ for pkg in "${installed[@]}"; do
     done
 
     max_choice=$(( ${#group_files[@]} + 2 ))
-    read -rp "Choice [1-${max_choice}]: " choice
+    if ! read -rp "Choice [1-${max_choice}]: " choice; then
+        echo ""
+        echo "Aborted scan; sorting any files already modified."
+        break
+    fi
 
     case "$choice" in
         1)
@@ -59,7 +67,10 @@ for pkg in "${installed[@]}"; do
             if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice <= max_choice )); then
                 chosen="${group_files[$((choice - 3))]}"
                 real="$(readlink -f "$chosen")"
-                echo "$pkg" >> "$real"
+                if [[ -s "$real" && -n "$(tail -c 1 "$real")" ]]; then
+                    printf '\n' >> "$real"
+                fi
+                printf '%s\n' "$pkg" >> "$real"
                 modified_files["$real"]=1
                 echo "Added '${pkg}' to ${chosen##*/}"
             else
@@ -74,10 +85,16 @@ for real in "${!modified_files[@]}"; do
     LC_ALL=C sort -u -o "$real" "$real"
 done
 
-mapfile -t declared < <(grep -hEv '^\s*(#|$)' "${group_files[@]}" | LC_ALL=C sort -u)
-mapfile -t missing < <(comm -23 <(printf '%s\n' "${declared[@]}") <(printf '%s\n' "${installed[@]}"))
-if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "Declared in ${GROUP_DIR} but not explicitly installed:"
-    printf '  %s\n' "${missing[@]}"
-    echo "Run ./packages/install to install or mark them explicit."
+mapfile -t declared < <(grep -hEv '^\s*(#|$)' "${group_files[@]}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | LC_ALL=C sort -u)
+if [[ ${#declared[@]} -gt 0 ]]; then
+    mapfile -t missing < <(
+        LC_ALL=C comm -23 \
+            <(printf '%s\n' "${declared[@]}") \
+            <(if [[ ${#installed[@]} -gt 0 ]]; then printf '%s\n' "${installed[@]}"; fi)
+    )
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo "Declared in ${GROUP_DIR} but not explicitly installed:"
+        printf '  %s\n' "${missing[@]}"
+        echo "Run ./packages/install to install or mark them explicit."
+    fi
 fi

@@ -65,7 +65,7 @@ mkfs.fat -F 32 "$EFI_PART"
 mkswap "$SWAP_PART"
 mkfs.ext4 -F "$ROOT_PART"
 
-mount "$ROOT_PART" /mnt
+mount -t ext4 "$ROOT_PART" /mnt
 mount --mkdir "$EFI_PART" /mnt/boot
 swapon "$SWAP_PART"
 
@@ -114,8 +114,6 @@ visudo -cf /etc/sudoers.d/10-wheel
 systemctl enable NetworkManager systemd-timesyncd sshd
 
 if (( IS_VM )); then
-  systemctl enable qemu-guest-agent
-
   # Disable IPv6 on LAN (matching Proxmox vmOutRules) without affecting Tailscale IPv6
   install -d -m 755 /etc/NetworkManager/conf.d /etc/NetworkManager/system-connections
   cat > /etc/NetworkManager/conf.d/no-auto-default.conf <<'NMCONF'

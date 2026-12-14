@@ -1,9 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DISK="${1:-}"
-HOSTNAME="${2:-}"
-USERNAME="${3:-siraj}"
+ENCRYPT=0
+POSITIONAL=()
+while (( $# > 0 )); do
+  case "$1" in
+    --encrypt)
+      ENCRYPT=1
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--encrypt] <disk> <hostname> [username]"
+      echo "Example: $0 /dev/sda arch-vm"
+      echo "Example: $0 --encrypt /dev/nvme0n1 arch"
+      exit 0
+      ;;
+    --)
+      shift
+      POSITIONAL+=("$@")
+      break
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+
+DISK="${POSITIONAL[0]:-}"
+HOSTNAME="${POSITIONAL[1]:-}"
+USERNAME="${POSITIONAL[2]:-siraj}"
 
 TIMEZONE="${TIMEZONE:-Europe/London}"
 LOCALE="${LOCALE:-en_GB.UTF-8}"
@@ -11,8 +41,9 @@ SWAP_SIZE="${SWAP_SIZE:-4G}"
 REPO_URL="${REPO_URL:-https://github.com/syhner/arch-linux.git}"
 
 if [[ -z "$DISK" || -z "$HOSTNAME" ]]; then
-  echo "Usage: $0 <disk> <hostname> [username]" >&2
+  echo "Usage: $0 [--encrypt] <disk> <hostname> [username]" >&2
   echo "Example: $0 /dev/sda arch-vm" >&2
+  echo "Example: $0 --encrypt /dev/nvme0n1 arch" >&2
   exit 1
 fi
 
@@ -35,6 +66,7 @@ echo
 echo "Hostname : $HOSTNAME"
 echo "Username : $USERNAME"
 echo "Mode     : $( (( IS_VM )) && echo "VM" || echo "bare metal" )"
+echo "Encrypt  : $( (( ENCRYPT )) && echo "yes (LUKS2 + swapfile)" || echo "no" )"
 echo "Locale   : $LOCALE ($TIMEZONE)"
 echo
 read -r -p "Type '$DISK' to wipe and install: " confirm
@@ -45,35 +77,67 @@ if (( IS_VM )); then
   sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null
 fi
 
-# Partition: 1 GiB EFI, swap, remaining ext4 root (matches docs/install-notes.md)
+# Partition: 1 GiB EFI + either LUKS2 root (with swapfile) or swap + ext4 root
 wipefs -af "$DISK"
-sfdisk "$DISK" <<EOF
+if (( ENCRYPT )); then
+  sfdisk "$DISK" <<EOF
+label: gpt
+size=1G, type=U
+type=L
+EOF
+else
+  sfdisk "$DISK" <<EOF
 label: gpt
 size=1G, type=U
 size=${SWAP_SIZE}, type=S
 type=L
 EOF
+fi
 udevadm settle
 
 part_prefix="$DISK"
 [[ "$DISK" == *[0-9] ]] && part_prefix="${DISK}p"
 EFI_PART="${part_prefix}1"
-SWAP_PART="${part_prefix}2"
-ROOT_PART="${part_prefix}3"
+LUKS_UUID=""
 
 mkfs.fat -F 32 "$EFI_PART"
-mkswap "$SWAP_PART"
-mkfs.ext4 -F "$ROOT_PART"
 
-mount -t ext4 "$ROOT_PART" /mnt
-mount --mkdir "$EFI_PART" /mnt/boot
-swapon "$SWAP_PART"
+if (( ENCRYPT )); then
+  ROOT_PART="${part_prefix}2"
+  echo "Set LUKS2 passphrase for ${ROOT_PART}:"
+  cryptsetup luksFormat --type luks2 "$ROOT_PART"
+  echo "Unlock ${ROOT_PART}:"
+  cryptsetup open "$ROOT_PART" cryptroot
+  LUKS_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+
+  mkfs.ext4 -F /dev/mapper/cryptroot
+  mount -t ext4 /dev/mapper/cryptroot /mnt
+  mount --mkdir "$EFI_PART" /mnt/boot
+
+  # Keep swap inside the encrypted root so swap is never written in plaintext
+  mkswap -U clear --size "$SWAP_SIZE" --file /mnt/swapfile
+  chmod 600 /mnt/swapfile
+  swapon /mnt/swapfile
+else
+  SWAP_PART="${part_prefix}2"
+  ROOT_PART="${part_prefix}3"
+
+  mkswap "$SWAP_PART"
+  mkfs.ext4 -F "$ROOT_PART"
+
+  mount -t ext4 "$ROOT_PART" /mnt
+  mount --mkdir "$EFI_PART" /mnt/boot
+  swapon "$SWAP_PART"
+fi
 
 # Keep in sync with packages/common/pacstrap; remaining groups come from ./packages/install after reboot
 pkgs=(
   base base-devel efibootmgr git grub
   linux linux-firmware man-db networkmanager openssh vim
 )
+if (( ENCRYPT )); then
+  pkgs+=(cryptsetup)
+fi
 if (( IS_VM )); then
   pkgs+=(qemu-guest-agent)
 elif grep -qm1 'AuthenticAMD' /proc/cpuinfo; then
@@ -91,6 +155,8 @@ arch-chroot /mnt /usr/bin/env \
   HOSTNAME="$HOSTNAME" \
   USERNAME="$USERNAME" \
   IS_VM="$IS_VM" \
+  ENCRYPT="$ENCRYPT" \
+  LUKS_UUID="$LUKS_UUID" \
   REPO_URL="$REPO_URL" \
   bash -euo pipefail <<'EOF'
 ln -sf "/usr/share/zoneinfo/${TIMEZONE}" /etc/localtime
@@ -100,6 +166,18 @@ sed -i "s/^#${LOCALE} UTF-8/${LOCALE} UTF-8/" /etc/locale.gen
 locale-gen
 printf 'LANG=%s\n' "$LOCALE" > /etc/locale.conf
 printf '%s\n' "$HOSTNAME" > /etc/hostname
+
+if (( ENCRYPT )); then
+  if grep -qE '^HOOKS=.*\bsystemd\b' /etc/mkinitcpio.conf; then
+    sed -i '/^HOOKS=/s/\bfilesystems\b/sd-encrypt filesystems/' /etc/mkinitcpio.conf
+    luks_param="rd.luks.name=${LUKS_UUID}=cryptroot root=/dev/mapper/cryptroot"
+  else
+    sed -i '/^HOOKS=/s/\bfilesystems\b/encrypt filesystems/' /etc/mkinitcpio.conf
+    luks_param="cryptdevice=UUID=${LUKS_UUID}:cryptroot root=/dev/mapper/cryptroot"
+  fi
+  mkinitcpio -P
+  sed -i "s|^GRUB_CMDLINE_LINUX=\"\(.*\)\"|GRUB_CMDLINE_LINUX=\"\1 ${luks_param}\"|" /etc/default/grub
+fi
 
 # Install both the named NVRAM entry and the fallback EFI path
 grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB
@@ -111,7 +189,7 @@ printf '%s\n' '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
 chmod 440 /etc/sudoers.d/10-wheel
 visudo -cf /etc/sudoers.d/10-wheel
 
-systemctl enable NetworkManager systemd-timesyncd sshd
+systemctl enable NetworkManager systemd-timesyncd
 
 if (( IS_VM )); then
   # Disable IPv6 on LAN (matching Proxmox vmOutRules) without affecting Tailscale IPv6
@@ -138,20 +216,18 @@ fi
 runuser -u "$USERNAME" -- git clone "$REPO_URL" "/home/${USERNAME}/arch-linux"
 EOF
 
-# Carry over SSH keys if you added any to the live ISO
-if [[ -s /root/.ssh/authorized_keys ]]; then
-  install -d -m 700 "/mnt/home/${USERNAME}/.ssh"
-  install -m 600 /root/.ssh/authorized_keys "/mnt/home/${USERNAME}/.ssh/authorized_keys"
-  arch-chroot /mnt chown -R "${USERNAME}:${USERNAME}" "/home/${USERNAME}/.ssh"
-fi
-
-echo "Set password for root:"
-arch-chroot /mnt passwd
+arch-chroot /mnt passwd -l root
 echo "Set password for ${USERNAME}:"
 arch-chroot /mnt passwd "$USERNAME"
 
-swapoff "$SWAP_PART"
-umount -R /mnt
+if (( ENCRYPT )); then
+  swapoff /mnt/swapfile
+  umount -R /mnt
+  cryptsetup close cryptroot
+else
+  swapoff "$SWAP_PART"
+  umount -R /mnt
+fi
 
 cat <<EOF
 

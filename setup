@@ -8,7 +8,7 @@ sudo -v
 # Enable display manager and Tailscale
 sudo systemctl enable --now sddm tailscaled
 
-# Bring up Tailscale SSH before locking down the firewall or stopping sshd
+# Bring up Tailscale SSH before locking down the firewall
 sudo tailscale up --advertise-tags="$TAILSCALE_TAG" --ssh
 
 # Inbound firewall: block LAN, allow Plasma RDP (3389) and ping on tailscale0 only
@@ -48,7 +48,23 @@ NFT
 sudo nft -c -f /etc/nftables.conf
 sudo systemctl enable --now nftables
 
-# Tailscale SSH is active; disable OpenSSH so there is no password/LAN SSH listener
-sudo systemctl disable --now sshd
+# Kernel and TCP/IP sysctl hardening
+sudo tee /etc/sysctl.d/99-hardening.conf >/dev/null <<'SYSCTL'
+# Kernel hardening
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+kernel.kexec_load_disabled = 1
+kernel.unprivileged_bpf_disabled = 1
 
-echo "Setup complete (Tailscale tag: ${TAILSCALE_TAG}, LAN inbound blocked, Tailscale SSH enabled)."
+# TCP/IP stack hardening (rp_filter=2 for Tailscale asymmetric routing)
+net.ipv4.conf.all.rp_filter = 2
+net.ipv4.conf.default.rp_filter = 2
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv4.tcp_syncookies = 1
+SYSCTL
+sudo sysctl -p /etc/sysctl.d/99-hardening.conf >/dev/null
+
+echo "Setup complete (Tailscale tag: ${TAILSCALE_TAG}, LAN inbound blocked, sysctl hardened, Tailscale SSH enabled)."

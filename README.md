@@ -11,12 +11,13 @@ For hardware specs, disk layout, and manual install steps, see [`docs/install-no
 ```text
 .
 ├── bootstrap                     # Partition, pacstrap, and configure a fresh Arch ISO install
-├── setup                         # Enable SDDM/Tailscale SSH, block inbound LAN via nftables, disable sshd
+├── setup                         # Enable SDDM/Tailscale SSH, nftables firewall, sysctl hardening
 ├── install                       # Symlink home/ into ~ using GNU Stow
 ├── home/                         # Files symlinked directly into ~
 │   └── .config/hypr/
 │       ├── hyprland.lua          # Loads /usr/share/hypr/hyprland.lua + custom.lua
-│       └── custom.lua            # Custom Hyprland overrides & autostart
+│       ├── custom.lua            # Custom Hyprland overrides & autostart
+│       └── hypridle.conf         # Lock screen and turn off displays on idle/sleep
 ├── packages/
 │   ├── common/                   # Shared package lists (pacstrap, base, desktop, plasma, hyprland, amd, proxmox-vm)
 │   ├── hosts/
@@ -38,8 +39,8 @@ From the Arch live ISO (directly or over SSH):
 
 ```bash
 curl -4fsSL https://raw.githubusercontent.com/syhner/arch-linux/main/bootstrap -o bootstrap
-bash bootstrap /dev/sda arch-vm      # Proxmox VM
-bash bootstrap /dev/nvme0n1 arch     # Bare metal
+bash bootstrap /dev/sda arch-vm              # Proxmox VM
+bash bootstrap --encrypt /dev/nvme0n1 arch   # Bare metal (with LUKS2 encryption)
 ```
 
 ### 2. Install packages & link dotfiles
@@ -50,7 +51,7 @@ After rebooting (or on an existing install after cloning this repo), run:
 # Install packages (bootstraps paru-bin if needed, includes stow) and mark them explicit
 ./packages/install
 
-# Enable SDDM, configure Tailscale SSH (default tag:workstation), block inbound LAN via nftables, and disable sshd
+# Enable SDDM, configure Tailscale SSH (default tag:workstation), block inbound LAN via nftables, and apply sysctl hardening
 ./setup
 
 # Symlink home/ directly into ~ (custom.lua starts hyprpolkitagent in Hyprland)

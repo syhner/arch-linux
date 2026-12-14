@@ -5,8 +5,21 @@ TAILSCALE_TAG="${1:-${TAILSCALE_TAG:-tag:workstation}}"
 
 sudo -v
 
-# Enable display manager and Tailscale
-sudo systemctl enable --now sddm tailscaled
+# Show unread Arch news before upgrading with paru
+if [[ -f /etc/paru.conf ]]; then
+  sudo sed -i 's/^#NewsOnUpgrade$/NewsOnUpgrade/' /etc/paru.conf
+fi
+
+# Keep pacman mirrorlist synced to the fastest recently-updated HTTPS mirrors
+sudo tee /etc/xdg/reflector/reflector.conf >/dev/null <<'REFLECTOR'
+--save /etc/pacman.d/mirrorlist
+--protocol https
+--latest 20
+--sort rate
+REFLECTOR
+
+# Enable display manager, Tailscale, and maintenance timers (SSD TRIM, pacman cache, mirrors)
+sudo systemctl enable --now sddm tailscaled fstrim.timer paccache.timer reflector.timer
 
 # Bring up Tailscale SSH before locking down the firewall
 sudo tailscale up --advertise-tags="$TAILSCALE_TAG" --ssh

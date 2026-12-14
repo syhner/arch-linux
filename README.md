@@ -11,7 +11,7 @@ For hardware specs, disk layout, and manual install steps, see [`docs/install-no
 ```text
 .
 ├── bootstrap                     # Partition, pacstrap, and configure a fresh Arch ISO install
-├── setup                         # Enable SDDM/Tailscale SSH, nftables firewall, sysctl hardening
+├── setup                         # Enable SDDM/Tailscale SSH, timers (TRIM/paccache/reflector), nftables, sysctl hardening
 ├── install                       # Symlink home/ into ~ using GNU Stow
 ├── home/                         # Files symlinked directly into ~
 │   └── .config/hypr/

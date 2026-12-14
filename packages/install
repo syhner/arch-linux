@@ -11,6 +11,10 @@ resolve_host_files "$SCRIPT_DIR" "$HOST"
 mapfile -t pkgs < <(awk 'NF && $1 !~ /^#/ {print $1}' "${host_files[@]}" | LC_ALL=C sort -u)
 (( ${#pkgs[@]} )) || exit 0
 
+if grep -q '^#\[multilib\]$' /etc/pacman.conf; then
+    sudo sed -i '/^#\[multilib\]$/,/^#Include/ s/^#//' /etc/pacman.conf
+fi
+
 if ! command -v paru >/dev/null 2>&1; then
     tmp_dir="$(mktemp -d)"
     trap 'rm -rf "$tmp_dir"' EXIT

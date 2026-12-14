@@ -1,6 +1,9 @@
 arch-audit
+bash-completion
 fastfetch
 nftables
+pacman-contrib
 paru-bin
+reflector
 stow
 tailscale

@@ -170,10 +170,10 @@ printf '%s\n' "$HOSTNAME" > /etc/hostname
 if (( ENCRYPT )); then
   if grep -qE '^HOOKS=.*\bsystemd\b' /etc/mkinitcpio.conf; then
     sed -i '/^HOOKS=/s/\bfilesystems\b/sd-encrypt filesystems/' /etc/mkinitcpio.conf
-    luks_param="rd.luks.name=${LUKS_UUID}=cryptroot root=/dev/mapper/cryptroot"
+    luks_param="rd.luks.name=${LUKS_UUID}=cryptroot rd.luks.options=discard root=/dev/mapper/cryptroot"
   else
     sed -i '/^HOOKS=/s/\bfilesystems\b/encrypt filesystems/' /etc/mkinitcpio.conf
-    luks_param="cryptdevice=UUID=${LUKS_UUID}:cryptroot root=/dev/mapper/cryptroot"
+    luks_param="cryptdevice=UUID=${LUKS_UUID}:cryptroot:allow-discards root=/dev/mapper/cryptroot"
   fi
   mkinitcpio -P
   sed -i "s|^GRUB_CMDLINE_LINUX=\"\(.*\)\"|GRUB_CMDLINE_LINUX=\"\1 ${luks_param}\"|" /etc/default/grub

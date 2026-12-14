@@ -2,10 +2,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-GROUP_DIR="${SCRIPT_DIR}/group/${1:-$(uname -n)}"
-[[ -d "$GROUP_DIR" ]] || { echo "No package group directory: ${GROUP_DIR}" >&2; exit 1; }
+# shellcheck source=lib.sh
+source "${SCRIPT_DIR}/lib.sh"
 
-mapfile -t pkgs < <(awk 'NF && $1 !~ /^#/ {print $1}' "${GROUP_DIR}"/* | LC_ALL=C sort -u)
+HOST="${1:-$(uname -n)}"
+resolve_host_files "$SCRIPT_DIR" "$HOST"
+
+mapfile -t pkgs < <(awk 'NF && $1 !~ /^#/ {print $1}' "${host_files[@]}" | LC_ALL=C sort -u)
 (( ${#pkgs[@]} )) || exit 0
 
 if ! command -v paru >/dev/null 2>&1; then

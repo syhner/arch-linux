@@ -4,39 +4,26 @@ Personal Arch Linux dotfiles, declarative package management, and manual Arch Wi
 
 Untouched Arch defaults (`/etc/pacman.conf`, `/etc/mkinitcpio.conf`, `/etc/default/grub`, `/etc/skel/.bashrc`, etc.) are intentionally not tracked — configs are added only when customized.
 
-## Stack Overview
-
-| Layer | Choice |
-| --- | --- |
-| Distro / Kernel | Arch Linux (`linux` + `linux-firmware`) |
-| AUR Helper | `paru` (`paru-bin`) |
-| Bootloader | GRUB (UEFI, `/boot`) |
-| Filesystem | ext4 `/` + 1 GiB FAT32 `/boot` + 4 GiB swap |
-| Display Manager | SDDM |
-| Desktop / WM | Hyprland (Lua config) + KDE Plasma |
-| Wayland Ecosystem | `waybar`, `mako`, `hyprpaper`, `hypridle`, `hyprlock`, `hyprlauncher`, `hyprpolkitagent`, `cliphist` |
-| Terminals | `kitty`, `ghostty`, `konsole` |
-| Networking / Audio | NetworkManager / PipeWire + WirePlumber |
-| Locale / Timezone | `en_GB.UTF-8` / `Europe/London` |
-
 For hardware specs, disk layout, and manual install steps, see [`docs/install-notes.md`](docs/install-notes.md).
 
 ## Repository Layout
 
 ```text
 .
+├── bootstrap                     # Partition, pacstrap, and configure a fresh Arch ISO install
 ├── install                       # Symlink home/ into ~ using GNU Stow
 ├── home/                         # Files symlinked directly into ~
 │   └── .config/hypr/
 │       ├── hyprland.lua          # Loads /usr/share/hypr/hyprland.lua + custom.lua
 │       └── custom.lua            # Custom Hyprland overrides & autostart
 ├── packages/
-│   ├── group/
-│   │   ├── base                  # Shared core & CLI packages
-│   │   ├── desktop               # Shared GUI / Hyprland / Plasma packages
-│   │   └── arch/                 # Per-host groups (symlinks to base/desktop + host)
+│   ├── common/                   # Shared package lists (pacstrap, base, desktop, plasma, hyprland, amd, proxmox-vm)
+│   ├── hosts/
+│   │   ├── arch/                 # common.conf (selected common lists) + host-specific lists (e.g. host)
+│   │   └── arch-vm/              # common.conf (no hyprland) + host-specific lists
+│   ├── lib.sh                    # Shared host list resolver
 │   ├── install                   # Bootstrap paru-bin if needed, install & mark packages for $(uname -n) explicit
-│   ├── analyze                   # Audit installed packages vs host groups (add / demote / skip)
+│   ├── analyze                   # Audit installed packages vs host lists (add / demote / skip)
 │   └── clean                     # Remove orphaned packages
 └── docs/
     └── install-notes.md          # Hardware profile, disk layout, and manual install runbook
@@ -44,9 +31,19 @@ For hardware specs, disk layout, and manual install steps, see [`docs/install-no
 
 ## Usage
 
-### 1. Install packages & link dotfiles
+### 1. Bootstrap a fresh machine (Arch live ISO)
 
-Clone this repo on your Arch machine, then run:
+From the Arch live ISO (directly or over SSH):
+
+```bash
+curl -4fsSL https://raw.githubusercontent.com/syhner/arch-linux/main/bootstrap -o bootstrap
+bash bootstrap /dev/sda arch-vm      # Proxmox VM
+bash bootstrap /dev/nvme0n1 arch     # Bare metal
+```
+
+### 2. Install packages & link dotfiles
+
+After rebooting (or on an existing install after cloning this repo), run:
 
 ```bash
 # Install packages (bootstraps paru-bin if needed, includes stow) and mark them explicit
@@ -65,7 +62,7 @@ Because `./install` creates symlinks directly into this repo, editing `~/.config
 
 > If a target file already exists in `~` as a regular file, GNU Stow will refuse to overwrite it. Remove or back up the existing file first, then re-run `./install`.
 
-### 2. Keep packages clean
+### 3. Keep packages clean
 
 After installing or experimenting with packages, run:
 

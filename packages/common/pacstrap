@@ -1,7 +1,6 @@
 base
 base-devel
 efibootmgr
-fastfetch
 git
 grub
 linux
@@ -9,6 +8,4 @@ linux-firmware
 man-db
 networkmanager
 openssh
-paru-bin
-stow
 vim

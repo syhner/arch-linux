@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DISK="${1:-}"
+HOSTNAME="${2:-}"
+USERNAME="${3:-siraj}"
+
+TIMEZONE="${TIMEZONE:-Europe/London}"
+LOCALE="${LOCALE:-en_GB.UTF-8}"
+SWAP_SIZE="${SWAP_SIZE:-4G}"
+REPO_URL="${REPO_URL:-https://github.com/syhner/arch-linux.git}"
+
+if [[ -z "$DISK" || -z "$HOSTNAME" ]]; then
+  echo "Usage: $0 <disk> <hostname> [username]" >&2
+  echo "Example: $0 /dev/sda arch-vm" >&2
+  exit 1
+fi
+
+(( EUID == 0 )) || { echo "Run as root from the Arch live ISO." >&2; exit 1; }
+[[ -d /sys/firmware/efi/efivars ]] || { echo "UEFI boot is required." >&2; exit 1; }
+[[ -b "$DISK" ]] || { echo "Not a block device: $DISK" >&2; exit 1; }
+if lsblk -npo MOUNTPOINTS "$DISK" | grep -q '[^[:space:]]'; then
+  echo "Refusing to wipe $DISK: one or more partitions are mounted or active swap." >&2
+  exit 1
+fi
+
+IS_VM=0
+if systemd-detect-virt -q; then
+  IS_VM=1
+fi
+
+echo "Target disk:"
+lsblk -o NAME,SIZE,MODEL,FSTYPE,MOUNTPOINTS "$DISK"
+echo
+echo "Hostname : $HOSTNAME"
+echo "Username : $USERNAME"
+echo "Mode     : $( (( IS_VM )) && echo "VM" || echo "bare metal" )"
+echo "Locale   : $LOCALE ($TIMEZONE)"
+echo
+read -r -p "Type '$DISK' to wipe and install: " confirm
+[[ "$confirm" == "$DISK" ]] || { echo "Aborted."; exit 1; }
+
+# Proxmox firewall drops outbound IPv6; disable it in the live ISO so pacstrap/git don't stall
+if (( IS_VM )); then
+  sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null
+fi
+
+# Partition: 1 GiB EFI, swap, remaining ext4 root (matches docs/install-notes.md)
+wipefs -af "$DISK"
+sfdisk "$DISK" <<EOF
+label: gpt
+size=1G, type=U
+size=${SWAP_SIZE}, type=S
+type=L
+EOF
+udevadm settle
+
+part_prefix="$DISK"
+[[ "$DISK" == *[0-9] ]] && part_prefix="${DISK}p"
+EFI_PART="${part_prefix}1"
+SWAP_PART="${part_prefix}2"
+ROOT_PART="${part_prefix}3"
+
+mkfs.fat -F 32 "$EFI_PART"
+mkswap "$SWAP_PART"
+mkfs.ext4 -F "$ROOT_PART"
+
+mount "$ROOT_PART" /mnt
+mount --mkdir "$EFI_PART" /mnt/boot
+swapon "$SWAP_PART"
+
+# Keep in sync with packages/common/pacstrap; remaining groups come from ./packages/install after reboot
+pkgs=(
+  base base-devel efibootmgr git grub
+  linux linux-firmware man-db networkmanager openssh vim
+)
+if (( IS_VM )); then
+  pkgs+=(qemu-guest-agent)
+elif grep -qm1 'AuthenticAMD' /proc/cpuinfo; then
+  pkgs+=(amd-ucode)
+elif grep -qm1 'GenuineIntel' /proc/cpuinfo; then
+  pkgs+=(intel-ucode)
+fi
+
+pacstrap -K /mnt "${pkgs[@]}"
+genfstab -U /mnt >> /mnt/etc/fstab
+
+arch-chroot /mnt /usr/bin/env \
+  TIMEZONE="$TIMEZONE" \
+  LOCALE="$LOCALE" \
+  HOSTNAME="$HOSTNAME" \
+  USERNAME="$USERNAME" \
+  IS_VM="$IS_VM" \
+  REPO_URL="$REPO_URL" \
+  bash -euo pipefail <<'EOF'
+ln -sf "/usr/share/zoneinfo/${TIMEZONE}" /etc/localtime
+hwclock --systohc
+
+sed -i "s/^#${LOCALE} UTF-8/${LOCALE} UTF-8/" /etc/locale.gen
+locale-gen
+printf 'LANG=%s\n' "$LOCALE" > /etc/locale.conf
+printf '%s\n' "$HOSTNAME" > /etc/hostname
+
+# Install both the named NVRAM entry and the fallback EFI path
+grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB
+grub-install --target=x86_64-efi --efi-directory=/boot --removable
+grub-mkconfig -o /boot/grub/grub.cfg
+
+useradd -m -G wheel "$USERNAME"
+printf '%s\n' '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
+chmod 440 /etc/sudoers.d/10-wheel
+visudo -cf /etc/sudoers.d/10-wheel
+
+systemctl enable NetworkManager systemd-timesyncd sshd
+
+if (( IS_VM )); then
+  systemctl enable qemu-guest-agent
+
+  # Disable IPv6 on LAN (matching Proxmox vmOutRules) without affecting Tailscale IPv6
+  install -d -m 755 /etc/NetworkManager/conf.d /etc/NetworkManager/system-connections
+  cat > /etc/NetworkManager/conf.d/no-auto-default.conf <<'NMCONF'
+[main]
+no-auto-default=*
+NMCONF
+  cat > /etc/NetworkManager/system-connections/lan.nmconnection <<NMCONN
+[connection]
+id=lan
+uuid=$(cat /proc/sys/kernel/random/uuid)
+type=ethernet
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=disabled
+NMCONN
+  chmod 600 /etc/NetworkManager/system-connections/lan.nmconnection
+fi
+
+runuser -u "$USERNAME" -- git clone "$REPO_URL" "/home/${USERNAME}/arch-linux"
+EOF
+
+# Carry over SSH keys if you added any to the live ISO
+if [[ -s /root/.ssh/authorized_keys ]]; then
+  install -d -m 700 "/mnt/home/${USERNAME}/.ssh"
+  install -m 600 /root/.ssh/authorized_keys "/mnt/home/${USERNAME}/.ssh/authorized_keys"
+  arch-chroot /mnt chown -R "${USERNAME}:${USERNAME}" "/home/${USERNAME}/.ssh"
+fi
+
+echo "Set password for root:"
+arch-chroot /mnt passwd
+echo "Set password for ${USERNAME}:"
+arch-chroot /mnt passwd "$USERNAME"
+
+swapoff "$SWAP_PART"
+umount -R /mnt
+
+cat <<EOF
+
+Bootstrap complete. Next:
+  1. reboot
+  2. Log in as ${USERNAME}
+  3. cd ~/arch-linux && ./packages/install && ./install
+  4. sudo systemctl enable --now sddm
+EOF

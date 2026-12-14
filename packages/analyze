@@ -2,11 +2,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-GROUP_DIR="${SCRIPT_DIR}/group/${1:-$(uname -n)}"
-[[ -d "$GROUP_DIR" ]] || { echo "No package group directory: ${GROUP_DIR}" >&2; exit 1; }
+# shellcheck source=lib.sh
+source "${SCRIPT_DIR}/lib.sh"
 
-group_files=("${GROUP_DIR}"/*)
-list_declared() { awk 'NF && $1 !~ /^#/ {print $1}' "${group_files[@]}" | LC_ALL=C sort -u; }
+HOST="${1:-$(uname -n)}"
+resolve_host_files "$SCRIPT_DIR" "$HOST"
+
+list_declared() { awk 'NF && $1 !~ /^#/ {print $1}' "${host_files[@]}" | LC_ALL=C sort -u; }
 
 mapfile -t untracked < <(LC_ALL=C comm -23 <(pacman -Qqe | LC_ALL=C sort) <(list_declared))
 
@@ -14,11 +16,11 @@ for pkg in "${untracked[@]}"; do
     echo "Untracked explicit package: ${pkg}"
     echo "  1) Skip"
     echo "  2) Demote to dependency (pacman -D --asdeps)"
-    for i in "${!group_files[@]}"; do
-        echo "  $((i + 3))) Add to ${group_files[$i]##*/}"
+    for i in "${!host_files[@]}"; do
+        echo "  $((i + 3))) Add to ${host_files[$i]#"${SCRIPT_DIR}/"}"
     done
 
-    max=$(( ${#group_files[@]} + 2 ))
+    max=$(( ${#host_files[@]} + 2 ))
     read -rp "Choice [1-${max}]: " choice || break
 
     case "$choice" in
@@ -31,10 +33,9 @@ for pkg in "${untracked[@]}"; do
             ;;
         *)
             if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice <= max )); then
-                chosen="${group_files[$((choice - 3))]}"
-                target="$(readlink -f "$chosen")"
-                LC_ALL=C sort -u -o "$target" "$target" <(printf '%s\n' "$pkg")
-                echo "Added '${pkg}' to ${chosen##*/}"
+                chosen="${host_files[$((choice - 3))]}"
+                LC_ALL=C sort -u -o "$chosen" "$chosen" <(printf '%s\n' "$pkg")
+                echo "Added '${pkg}' to ${chosen#"${SCRIPT_DIR}/"}"
             else
                 echo "Invalid choice, skipped '${pkg}'"
             fi
@@ -45,6 +46,6 @@ done
 
 mapfile -t missing < <(LC_ALL=C comm -13 <(pacman -Qqe | LC_ALL=C sort) <(list_declared))
 if (( ${#missing[@]} )); then
-    echo "Declared in ${GROUP_DIR} but not explicitly installed:"
+    echo "Declared for ${HOST} but not explicitly installed:"
     printf '  %s\n' "${missing[@]}"
 fi

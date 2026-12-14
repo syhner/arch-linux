@@ -87,4 +87,4 @@ Runbook for this manual (non-`archinstall`) Arch Linux installation, recorded di
    - Hyprland Wayland session: `hyprland`, `hypridle`, `hyprlauncher`, `hyprlock`, `hyprpaper`, `hyprpolkitagent`, `waybar`, `mako`, `cliphist`, `wl-clipboard`, `xdg-desktop-portal-hyprland`, `qt5-wayland`, `qt6-wayland`
    - Terminals & utilities: `kitty`, `ghostty`, `thunar`, `thunar-archive-plugin`, `tumbler`, `gvfs`, `firefox`, `ttf-jetbrains-mono-nerd` (PipeWire/WirePlumber sockets enabled by default)
 
-   Full package groups: [`packages/group/`](../packages/group/).
+   Full package lists: [`packages/common/`](../packages/common/) and [`packages/hosts/`](../packages/hosts/).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENCRYPT=0
+ENCRYPT=""
 POSITIONAL=()
 while (( $# > 0 )); do
   case "$1" in
@@ -9,9 +9,13 @@ while (( $# > 0 )); do
       ENCRYPT=1
       shift
       ;;
+    --no-encrypt)
+      ENCRYPT=0
+      shift
+      ;;
     -h|--help)
-      echo "Usage: $0 [--encrypt] <disk> <hostname> [username]"
-      echo "Example: $0 /dev/sda arch-vm"
+      echo "Usage: $0 <--encrypt|--no-encrypt> <disk> <hostname> [username]"
+      echo "Example: $0 --no-encrypt /dev/sda arch-vm"
       echo "Example: $0 --encrypt /dev/nvme0n1 arch"
       exit 0
       ;;
@@ -40,9 +44,9 @@ LOCALE="${LOCALE:-en_GB.UTF-8}"
 SWAP_SIZE="${SWAP_SIZE:-4G}"
 REPO_URL="${REPO_URL:-https://github.com/syhner/arch-linux.git}"
 
-if [[ -z "$DISK" || -z "$HOSTNAME" ]]; then
-  echo "Usage: $0 [--encrypt] <disk> <hostname> [username]" >&2
-  echo "Example: $0 /dev/sda arch-vm" >&2
+if [[ -z "$ENCRYPT" || -z "$DISK" || -z "$HOSTNAME" ]]; then
+  echo "Usage: $0 <--encrypt|--no-encrypt> <disk> <hostname> [username]" >&2
+  echo "Example: $0 --no-encrypt /dev/sda arch-vm" >&2
   echo "Example: $0 --encrypt /dev/nvme0n1 arch" >&2
   exit 1
 fi

@@ -39,7 +39,7 @@ From the Arch live ISO (directly or over SSH):
 
 ```bash
 curl -4fsSL https://raw.githubusercontent.com/syhner/arch-linux/main/bootstrap -o bootstrap
-bash bootstrap /dev/sda arch-vm              # Proxmox VM
+bash bootstrap --no-encrypt /dev/sda arch-vm # Proxmox VM
 bash bootstrap --encrypt /dev/nvme0n1 arch   # Bare metal (with LUKS2 encryption)
 ```
 

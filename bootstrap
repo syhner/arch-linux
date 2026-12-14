@@ -158,6 +158,6 @@ cat <<EOF
 Bootstrap complete. Next:
   1. reboot
   2. Log in as ${USERNAME}
-  3. cd ~/arch-linux && ./packages/install && ./install
-  4. sudo systemctl enable --now sddm
+  3. cd ~/arch-linux && ./packages/install && ./setup
+  4. ./install   # optional: symlink Hyprland dotfiles into ~
 EOF

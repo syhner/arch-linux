@@ -11,6 +11,7 @@ For hardware specs, disk layout, and manual install steps, see [`docs/install-no
 ```text
 .
 ├── bootstrap                     # Partition, pacstrap, and configure a fresh Arch ISO install
+├── setup                         # Enable SDDM/Tailscale SSH, block inbound LAN via nftables, disable sshd
 ├── install                       # Symlink home/ into ~ using GNU Stow
 ├── home/                         # Files symlinked directly into ~
 │   └── .config/hypr/
@@ -49,8 +50,8 @@ After rebooting (or on an existing install after cloning this repo), run:
 # Install packages (bootstraps paru-bin if needed, includes stow) and mark them explicit
 ./packages/install
 
-# Enable services
-sudo systemctl enable NetworkManager sddm systemd-timesyncd
+# Enable SDDM, configure Tailscale SSH (default tag:workstation), block inbound LAN via nftables, and disable sshd
+./setup
 
 # Symlink home/ directly into ~ (custom.lua starts hyprpolkitagent in Hyprland)
 ./install

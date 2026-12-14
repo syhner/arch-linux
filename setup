@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TAILSCALE_TAG="${1:-${TAILSCALE_TAG:-tag:workstation}}"
+
+sudo -v
+
+# Enable display manager and Tailscale
+sudo systemctl enable --now sddm tailscaled
+
+# Bring up Tailscale SSH before locking down the firewall or stopping sshd
+sudo tailscale up --advertise-tags="$TAILSCALE_TAG" --ssh
+
+# Inbound firewall: block LAN, allow Plasma RDP (3389) and ping on tailscale0 only
+sudo tee /etc/nftables.conf >/dev/null <<'NFT'
+#!/usr/sbin/nft -f
+
+table inet filter
+delete table inet filter
+
+table inet filter {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    iifname "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+
+    # Direct Tailscale WireGuard connections
+    udp dport 41641 accept
+
+    # Allow Plasma RDP and ping over Tailscale only
+    iifname "tailscale0" tcp dport 3389 accept
+    iifname "tailscale0" icmp type echo-request accept
+    iifname "tailscale0" icmpv6 type echo-request accept
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+  }
+}
+NFT
+
+sudo nft -c -f /etc/nftables.conf
+sudo systemctl enable --now nftables
+
+# Tailscale SSH is active; disable OpenSSH so there is no password/LAN SSH listener
+sudo systemctl disable --now sshd
+
+echo "Setup complete (Tailscale tag: ${TAILSCALE_TAG}, LAN inbound blocked, Tailscale SSH enabled)."
